@@ -1,6 +1,12 @@
 # Goalkeeper Pong (C++)
 
-A single-player Pong-style soccer game written in C++17 with a native macOS Cocoa/CoreGraphics renderer. You play as the **Goalkeeper** defending the left goal against an **Enemy Striker** trying to score.
+A single-player Pong-style soccer game written in C++17. You play as the **Goalkeeper** defending the left goal against an **Enemy Striker** trying to score.
+
+## Play in Browser (GitHub Pages)
+Once GitHub Pages is enabled (**Settings → Pages → Source: GitHub Actions**), play directly in your browser without downloading anything:
+- **[Play Goalkeeper Pong Online](https://whats-glitch.github.io/Game-Project-Class/)**
+
+*(GitHub Actions compiles [game.cpp](src/game.cpp) and [web_bridge.cpp](src/web_bridge.cpp) into WebAssembly using Emscripten and hosts [web/index.html](web/index.html).)*
 
 ## Features
 - **Goalkeeper vs. Enemy Striker**: Defend the left goal mouth while deflecting shots back down the pitch. Clear a shot past the striker into their net for a **Counter Goal**!
@@ -16,9 +22,9 @@ A single-player Pong-style soccer game written in C++17 with a native macOS Coco
 - `P`: Pause / Resume
 - `R`: Restart match
 - `1`, `2`, `3`: Amateur / Pro / World Class difficulty
-- `Esc`: Quit
+- `Esc` (macOS app): Quit
 
-## Build & Run
+## Build & Run Locally (macOS)
 ```bash
 make run
 ```

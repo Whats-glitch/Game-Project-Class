@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Goalkeeper Pong — C++ WebAssembly</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b111a;
+      --panel: #121821;
+      --border: #2e3a4a;
+      --gold: #facc15;
+      --red: #f87171;
+      --sky: #38bdf8;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #162233 0%, var(--bg) 70%);
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      user-select: none;
+    }
+    .cabinet {
+      width: min(960px, 100%);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .hud {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 18px;
+      background: #121821;
+      border-bottom: 2px solid var(--border);
+    }
+    .team {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .team.right { justify-content: flex-end; text-align: right; }
+    .bar { width: 6px; height: 42px; border-radius: 3px; }
+    .bar.gold { background: var(--gold); }
+    .bar.red { background: #ef4444; }
+    .team-meta { display: flex; flex-direction: column; gap: 4px; }
+    .label { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; }
+    .label.gold { color: var(--gold); }
+    .label.red { color: var(--red); }
+    .score {
+      font-size: 30px;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      min-width: 28px;
+      text-align: center;
+    }
+    .stamina-track {
+      width: 116px;
+      height: 8px;
+      border-radius: 999px;
+      background: #283241;
+      overflow: hidden;
+    }
+    .stamina-fill {
+      height: 100%;
+      width: 100%;
+      background: var(--gold);
+      transition: background-color 0.1s ease;
+    }
+    .stamina-fill.diving { background: var(--sky); }
+    .subnote { font-size: 10px; color: var(--muted); }
+    .center-hud { text-align: center; }
+    .center-top { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.05em; }
+    .center-stats {
+      margin-top: 4px;
+      font-size: 13px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #e2e8f0;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 960 / 600;
+      background: #237034;
+      cursor: pointer;
+    }
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 16px;
+      background: #0f151e;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    button {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #273549; }
+    button.active {
+      background: #ca8a04;
+      border-color: var(--gold);
+      color: #0f172a;
+    }
+    .touch-controls {
+      display: none;
+      gap: 10px;
+      padding: 10px 16px 14px;
+      background: #0f151e;
+      justify-content: center;
+    }
+    .touch-controls button {
+      padding: 12px 22px;
+      font-size: 15px;
+    }
+    @media (hover: none) and (pointer: coarse) {
+      .touch-controls { display: flex; }
+    }
+  </style>
+</head>
+<body>
+  <div class="cabinet">
+    <div class="hud">
+      <div class="team">
+        <div class="bar gold"></div>
+        <div class="team-meta">
+          <div class="label gold">GOALKEEPER (YOU)</div>
+          <div class="stamina-track"><div id="staminaFill" class="stamina-fill"></div></div>
+          <div class="subnote">DIVE STAMINA (SHIFT)</div>
+        </div>
+        <div id="playerScore" class="score">0</div>
+      </div>
+
+      <div class="center-hud">
+        <div id="matchMeta" class="center-top">FIRST TO 5 GOALS • PRO</div>
+        <div id="matchStats" class="center-stats">SAVES: 0 &nbsp; STREAK: 0 (BEST 0)</div>
+      </div>
+
+      <div class="team right">
+        <div id="enemyScore" class="score">0</div>
+        <div class="team-meta">
+          <div class="label red">ENEMY STRIKER (CPU)</div>
+          <div class="subnote">C++17 + WebAssembly</div>
+        </div>
+        <div class="bar red"></div>
+      </div>
+    </div>
+
+    <canvas id="pitch" width="960" height="600"></canvas>
+
+    <div class="touch-controls">
+      <button id="btnUp">▲ Up</button>
+      <button id="btnDive">⚡ Dive</button>
+      <button id="btnDown">▼ Down</button>
+      <button id="btnAction">▶ Start / Pause</button>
+    </div>
+
+    <div class="controls-bar">
+      <div><strong>W/S</strong> or <strong>↑/↓</strong>: Move • <strong>Shift</strong>: Dive Boost • <strong>Space</strong>: Start/Pause • <strong>R</strong>: Restart</div>
+      <div class="btn-group">
+        <button data-diff="1">1: Amateur</button>
+        <button data-diff="2" class="active">2: Pro</button>
+        <button data-diff="3">3: World Class</button>
+        <button id="btnPause">Pause</button>
+        <button id="btnRestart">Restart</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="goalkeeper_pong.js"></script>
+  <script>
+    const canvas = document.getElementById("pitch");
+    const ctx = canvas.getContext("2d");
+
+    const playerScoreEl = document.getElementById("playerScore");
+    const enemyScoreEl = document.getElementById("enemyScore");
+    const staminaFillEl = document.getElementById("staminaFill");
+    const matchMetaEl = document.getElementById("matchMeta");
+    const matchStatsEl = document.getElementById("matchStats");
+    const diffButtons = [...document.querySelectorAll("button[data-diff]")];
+
+    const input = { up: false, down: false, dive: false };
+
+    function roundedRectPath(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, r);
+    }
+
+    function drawLoadingMessage(msg, isError = false) {
+      ctx.fillStyle = "#162233";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = isError ? "#fca5a5" : "#facc15";
+      ctx.font = "700 22px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(msg, canvas.width / 2, canvas.height / 2);
+    }
+
+    drawLoadingMessage("Loading C++ WebAssembly engine...");
+
+    if (typeof createGoalkeeperModule !== "function") {
+      drawLoadingMessage("Failed to load goalkeeper_pong.js (serve via GitHub Pages or an HTTP server).", true);
+    } else {
+      createGoalkeeperModule().then((mod) => {
+        mod._gk_init();
+
+        function syncDifficultyButtons() {
+          const d = mod._gk_difficulty();
+          diffButtons.forEach((b) => {
+            b.classList.toggle("active", Number(b.dataset.diff) === d);
+          });
+        }
+
+        diffButtons.forEach((btn) => {
+          btn.addEventListener("click", () => {
+            mod._gk_set_difficulty(Number(btn.dataset.diff));
+            syncDifficultyButtons();
+            canvas.focus();
+          });
+        });
+
+        document.getElementById("btnPause").addEventListener("click", () => mod._gk_toggle_pause());
+        document.getElementById("btnRestart").addEventListener("click", () => mod._gk_restart());
+        canvas.addEventListener("click", () => {
+          const p = mod._gk_phase();
+          if (p === 0 || p === 4 || p === 5) mod._gk_trigger_action();
+        });
+
+        // Keyboard controls
+        window.addEventListener("keydown", (e) => {
+          if (["ArrowUp", "ArrowDown", "Space"].includes(e.code)) {
+            e.preventDefault();
+          }
+          if (e.code === "ArrowUp" || e.code === "KeyW") input.up = true;
+          if (e.code === "ArrowDown" || e.code === "KeyS") input.down = true;
+          if (e.key === "Shift") input.dive = true;
+
+          if (!e.repeat) {
+            if (e.code === "Space" || e.code === "Enter") mod._gk_trigger_action();
+            else if (e.code === "KeyP") mod._gk_toggle_pause();
+            else if (e.code === "KeyR") mod._gk_restart();
+            else if (e.key === "1") { mod._gk_set_difficulty(1); syncDifficultyButtons(); }
+            else if (e.key === "2") { mod._gk_set_difficulty(2); syncDifficultyButtons(); }
+            else if (e.key === "3") { mod._gk_set_difficulty(3); syncDifficultyButtons(); }
+          }
+        });
+
+        window.addEventListener("keyup", (e) => {
+          if (e.code === "ArrowUp" || e.code === "KeyW") input.up = false;
+          if (e.code === "ArrowDown" || e.code === "KeyS") input.down = false;
+          if (e.key === "Shift") input.dive = false;
+        });
+
+        // Touch controls
+        function bindHold(id, key) {
+          const el = document.getElementById(id);
+          el.addEventListener("pointerdown", (e) => { e.preventDefault(); input[key] = true; });
+          el.addEventListener("pointerup", () => { input[key] = false; });
+          el.addEventListener("pointercancel", () => { input[key] = false; });
+          el.addEventListener("pointerleave", () => { input[key] = false; });
+        }
+        bindHold("btnUp", "up");
+        bindHold("btnDown", "down");
+        bindHold("btnDive", "dive");
+        document.getElementById("btnAction").addEventListener("click", () => mod._gk_trigger_action());
+
+        let lastTime = performance.now();
+
+        function renderPitch(W, H, goalTop, goalBottom) {
+          const stripes = 12;
+          const sw = W / stripes;
+          for (let i = 0; i < stripes; i++) {
+            ctx.fillStyle = (i % 2 === 0) ? "#237034" : "#2a803c";
+            ctx.fillRect(i * sw, 0, sw + 1, H);
+          }
+
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.78)";
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(18, 10, W - 36, H - 20);
+
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(W / 2, 10);
+          ctx.lineTo(W / 2, H - 10);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(W / 2, H / 2, 74, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+          ctx.beginPath();
+          ctx.arc(W / 2, H / 2, 4, 0, Math.PI * 2);
+          ctx.fill();
+
+          const penW = 148, penH = 340;
+          ctx.strokeRect(18, H / 2 - penH / 2, penW, penH);
+          ctx.strokeRect(18, H / 2 - 110, 56, 220);
+          ctx.strokeRect(W - 18 - penW, H / 2 - penH / 2, penW, penH);
+          ctx.strokeRect(W - 18 - 56, H / 2 - 110, 56, 220);
+
+          // Goals
+          const goalH = goalBottom - goalTop;
+          function drawNet(x, w, tint) {
+            ctx.fillStyle = tint;
+            ctx.fillRect(x, goalTop, w, goalH);
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let y = goalTop; y <= goalBottom; y += 16) {
+              ctx.moveTo(x, y);
+              ctx.lineTo(x + w, y);
+            }
+            for (let gx = x; gx <= x + w; gx += 6) {
+              ctx.moveTo(gx, goalTop);
+              ctx.lineTo(gx, goalBottom);
+            }
+            ctx.stroke();
+          }
+          drawNet(2, 16, "rgba(250, 204, 21, 0.16)");
+          drawNet(W - 18, 16, "rgba(239, 68, 68, 0.16)");
+
+          ctx.fillStyle = "#ffffff";
+          [[18, goalTop], [18, goalBottom], [W - 18, goalTop], [W - 18, goalBottom]].forEach(([px, py]) => {
+            ctx.beginPath();
+            ctx.arc(px, py, 5, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+
+        function renderEntities(W, H) {
+          // Particles
+          const pCount = mod._gk_particle_count();
+          for (let i = 0; i < pCount; i++) {
+            const alpha = Math.max(0, mod._gk_particle_alpha(i));
+            const size = mod._gk_particle_size(i);
+            const isSave = mod._gk_particle_is_save(i) !== 0;
+            ctx.fillStyle = isSave ? `rgba(250, 204, 21, ${alpha})` : `rgba(248, 113, 113, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(mod._gk_particle_x(i), mod._gk_particle_y(i), size * 0.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Trail
+          const tCount = mod._gk_trail_count();
+          const ballR = mod._gk_ball_r();
+          const ballGlow = mod._gk_ball_glow();
+          for (let i = 0; i < tCount; i++) {
+            const frac = (i + 1) / tCount;
+            const r = ballR * (0.35 + 0.55 * frac);
+            ctx.fillStyle = (ballGlow > 0.1)
+              ? `rgba(251, 146, 60, ${0.40 * frac})`
+              : `rgba(255, 255, 255, ${0.22 * frac})`;
+            ctx.beginPath();
+            ctx.arc(mod._gk_trail_x(i), mod._gk_trail_y(i), r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Goalkeeper
+          const kx = mod._gk_keeper_x(), ky = mod._gk_keeper_y();
+          const kw = mod._gk_keeper_w(), kh = mod._gk_keeper_h();
+          const kDiving = mod._gk_keeper_diving() !== 0;
+          const kFlash = mod._gk_keeper_flash();
+
+          ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+          roundedRectPath(kx - kw / 2 + 3, ky - kh / 2 + 4, kw, kh, 8);
+          ctx.fill();
+
+          if (kDiving || kFlash > 0) {
+            ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+            ctx.lineWidth = 3;
+            roundedRectPath(kx - kw / 2 - 4, ky - kh / 2 - 4, kw + 8, kh + 8, 10);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = kFlash > 0 ? "#fef08a" : "#facc15";
+          roundedRectPath(kx - kw / 2, ky - kh / 2, kw, kh, 7);
+          ctx.fill();
+
+          ctx.fillStyle = "#0f172a";
+          ctx.fillRect(kx - 4, ky - kh * 0.35, 8, kh * 0.70);
+
+          ctx.fillStyle = "#ffffff";
+          const gx = kx + kw / 2 - 3;
+          roundedRectPath(gx, ky - kh / 2 + 4, 8, 18, 3);
+          ctx.fill();
+          roundedRectPath(gx, ky + kh / 2 - 22, 8, 18, 3);
+          ctx.fill();
+
+          ctx.fillStyle = "#0f172a";
+          ctx.beginPath();
+          ctx.arc(kx, ky, 7, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Striker
+          const sx = mod._gk_striker_x(), sy = mod._gk_striker_y();
+          const sw = mod._gk_striker_w(), sh = mod._gk_striker_h();
+          const sFlash = mod._gk_striker_flash();
+
+          ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+          roundedRectPath(sx - sw / 2 + 3, sy - sh / 2 + 4, sw, sh, 8);
+          ctx.fill();
+
+          if (sFlash > 0) {
+            ctx.strokeStyle = "rgba(251, 146, 60, 0.55)";
+            ctx.lineWidth = 3;
+            roundedRectPath(sx - sw / 2 - 4, sy - sh / 2 - 4, sw + 8, sh + 8, 10);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = sFlash > 0 ? "#fca5a5" : "#dc2626";
+          roundedRectPath(sx - sw / 2, sy - sh / 2, sw, sh, 7);
+          ctx.fill();
+
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(sx - 3, sy - sh * 0.35, 6, sh * 0.70);
+
+          ctx.fillStyle = "#111827";
+          const bx_boot = sx - sw / 2 - 5;
+          roundedRectPath(bx_boot, sy - 16, 8, 12, 3);
+          ctx.fill();
+          roundedRectPath(bx_boot, sy + 4, 8, 12, 3);
+          ctx.fill();
+
+          // Ball
+          const bx = mod._gk_ball_x(), by = mod._gk_ball_y(), brot = mod._gk_ball_rot();
+          if (ballGlow > 0.05) {
+            ctx.fillStyle = `rgba(249, 115, 22, ${0.45 * ballGlow})`;
+            ctx.beginPath();
+            ctx.arc(bx, by, ballR + 7, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+          ctx.beginPath();
+          ctx.arc(bx + 3, by + 4, ballR, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(bx, by, ballR, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "#18181b";
+          ctx.beginPath();
+          ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          for (let k = 0; k < 3; k++) {
+            const a = brot + k * ((Math.PI * 2) / 3);
+            const px = bx + Math.cos(a) * (ballR * 0.62);
+            const py = by + Math.sin(a) * (ballR * 0.62);
+            ctx.beginPath();
+            ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.strokeStyle = "#1e293b";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(bx, by, ballR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        function renderOverlay(W, H) {
+          const phase = mod._gk_phase();
+          if (phase === 2) return; // Playing
+
+          const banner = mod.UTF8ToString(mod._gk_banner_text());
+          if (phase === 0 || phase === 4 || phase === 5) {
+            const cw = 500, ch = 210;
+            const cx = W / 2 - cw / 2, cy = H / 2 - ch / 2;
+
+            ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+            roundedRectPath(cx, cy, cw, ch, 16);
+            ctx.fill();
+
+            ctx.strokeStyle = "rgba(250, 204, 21, 0.75)";
+            ctx.lineWidth = 2;
+            roundedRectPath(cx, cy, cw, ch, 16);
+            ctx.stroke();
+
+            let title = "GOALKEEPER PONG";
+            let sub = "Defend your net against the Enemy Striker!";
+            let prompt = banner;
+
+            if (phase === 5) {
+              title = banner;
+              sub = `Final: YOU ${mod._gk_player_score()} - ${mod._gk_enemy_score()} ENEMY  •  Saves: ${mod._gk_saves()}  •  Best Streak: ${mod._gk_best_streak()}`;
+              prompt = "PRESS SPACE OR CLICK TO PLAY AGAIN";
+            } else if (phase === 4) {
+              title = "MATCH PAUSED";
+              sub = "Catch your breath, keeper.";
+              prompt = "PRESS SPACE OR P TO RESUME";
+            }
+
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#facc15";
+            ctx.font = "800 26px system-ui, sans-serif";
+            ctx.fillText(title, W / 2, cy + 54);
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "500 14px system-ui, sans-serif";
+            ctx.fillText(sub, W / 2, cy + 94);
+
+            ctx.fillStyle = "#38bdf8";
+            ctx.font = "700 15px system-ui, sans-serif";
+            ctx.fillText(prompt, W / 2, cy + 134);
+
+            ctx.fillStyle = "#94a3b8";
+            ctx.font = "400 12px system-ui, sans-serif";
+            ctx.fillText("W/S or ↑/↓: Move  •  Shift: Dive Boost  •  1/2/3: Difficulty", W / 2, cy + 174);
+          } else if (banner) {
+            const pw = 420, ph = 60;
+            const px = W / 2 - pw / 2, py = H / 2 - ph / 2;
+            const isEnemyGoal = (phase === 3 && mod._gk_last_goal_by_enemy() !== 0);
+            ctx.fillStyle = isEnemyGoal ? "rgba(153, 27, 27, 0.90)" : "rgba(15, 23, 42, 0.88)";
+            roundedRectPath(px, py, pw, ph, 12);
+            ctx.fill();
+
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "800 22px system-ui, sans-serif";
+            ctx.fillText(banner, W / 2, py + 38);
+          }
+        }
+
+        function syncHUD() {
+          playerScoreEl.textContent = mod._gk_player_score();
+          enemyScoreEl.textContent = mod._gk_enemy_score();
+
+          const stam = Math.max(0, Math.min(1, mod._gk_keeper_stamina()));
+          staminaFillEl.style.width = `${stam * 100}%`;
+          staminaFillEl.classList.toggle("diving", mod._gk_keeper_diving() !== 0);
+
+          const d = mod._gk_difficulty();
+          const diffName = d === 1 ? "AMATEUR" : d === 3 ? "WORLD CLASS" : "PRO";
+          matchMetaEl.textContent = `FIRST TO ${mod._gk_winning_score()} GOALS • ${diffName}`;
+          matchStatsEl.textContent = `SAVES: ${mod._gk_saves()}   STREAK: ${mod._gk_streak()} (BEST ${mod._gk_best_streak()})`;
+        }
+
+        function frame(now) {
+          const dt = Math.min(0.05, (now - lastTime) / 1000);
+          lastTime = now;
+
+          mod._gk_update(dt, input.up ? 1 : 0, input.down ? 1 : 0, input.dive ? 1 : 0);
+
+          const W = mod._gk_pitch_width();
+          const H = mod._gk_pitch_height();
+          renderPitch(W, H, mod._gk_goal_top(), mod._gk_goal_bottom());
+          renderEntities(W, H);
+          renderOverlay(W, H);
+          syncHUD();
+
+          requestAnimationFrame(frame);
+        }
+
+        syncDifficultyButtons();
+        requestAnimationFrame(frame);
+      });
+    }
+  </script>
+</body>
+</html>
