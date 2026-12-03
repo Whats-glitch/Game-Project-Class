@@ -1,0 +1,56 @@
+name: Deploy Goalkeeper Pong to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "latest"
+
+      - name: Compile C++17 game to WebAssembly
+        run: |
+          emcc src/web_bridge.cpp src/game.cpp \
+            -std=c++17 -O2 -Wall -Wextra -Werror \
+            -s WASM=1 \
+            -s MODULARIZE=1 \
+            -s EXPORT_NAME="createGoalkeeperModule" \
+            -s EXPORTED_RUNTIME_METHODS='["UTF8ToString"]' \
+            -o web/goalkeeper_pong.js
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
